@@ -77,6 +77,26 @@ function sanitizeTable(raw: unknown, enrolled: string[]): TableState {
         used.add(v);
       }
     }
+  if (hasIndexable(raw.ties)) {
+    const ties: string[][] = Array.from({ length: 8 }, () => []);
+    for (let i = 0; i < 8; i++) {
+      const items = toList(atIdx(raw.ties, i));
+      for (const item of items) {
+        const v = str(item);
+        if (v && enrolled.includes(v) && !used.has(v)) {
+          if (t.positions[i] === null) {
+            t.positions[i] = v;
+          } else {
+            ties[i].push(v);
+          }
+          used.add(v);
+        }
+      }
+    }
+    if (ties.some((arr) => arr.length > 0)) {
+      t.ties = ties;
+    }
+  }
   t.finalized = raw.finalized === true;
   return t;
 }

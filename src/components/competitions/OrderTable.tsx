@@ -1,8 +1,9 @@
 import { useState, type ReactNode } from 'react';
-import { CheckCircle2, ChevronDown, ChevronUp, ListOrdered, Music, RotateCcw, X } from 'lucide-react';
+import { CheckCircle2, ChevronDown, ChevronUp, ListOrdered, Music, Plus, RotateCcw, X } from 'lucide-react';
 import type { Athletic, Modality, TableState } from '../../types';
 import { POINTS } from '../../data/modalities';
 import { isCheerModality, getCheerName, getCheerPresentationOrder } from '../../data/cheers';
+import { getTableAthletesAt } from '../../lib/scoring';
 import { AthleticBadge, displayName } from '../ui';
 
 interface Props {
@@ -21,31 +22,50 @@ const MEDAL = ['🥇', '🥈', '🥉'];
 /** Tabela de ordem 1º ao 8º (Grupo C e Modo Ranking Derivado do Grupo B). */
 export function OrderTable({ mod, table, athletics, onChange, title, subtitle, extraActions, readOnly = false }: Props) {
   const [showOrder, setShowOrder] = useState(true);
+  const [addingTieAt, setAddingTieAt] = useState<number | null>(null);
   const athMap = Object.fromEntries(athletics.map((a) => [a.id, a]));
-  const used = new Set(table.positions.filter(Boolean) as string[]);
-  const filled = used.size;
+  const atPos = POINTS.map((_, i) => getTableAthletesAt(table, i));
+  const used = new Set(atPos.flat());
+  const filled = atPos.filter((list) => list.length > 0).length;
   const isCheer = isCheerModality(mod.code);
   const presentationOrder = getCheerPresentationOrder(mod.code);
 
-  const setPos = (i: number, id: string | null) => {
-    if (readOnly) return;
-    const positions = [...table.positions];
-    positions[i] = id;
-    onChange({ ...table, positions });
+  const commitPosList = (positionsList: string[][]) => {
+    const positions = positionsList.map((list) => list[0] ?? null);
+    const ties = positionsList.map((list) => list.slice(1));
+    const next: TableState = { finalized: table.finalized, positions };
+    if (ties.some((arr) => arr.length > 0)) {
+      next.ties = ties;
+    }
+    onChange(next);
   };
 
-  const options = (i: number) =>
-    mod.enrolled
-      .filter((id) => !used.has(id) || table.positions[i] === id)
-      .map((id) => athMap[id])
-      .sort((a, b) => {
-        if (isCheer) {
-          const ca = getCheerName(a.id) ?? a.name;
-          const cb = getCheerName(b.id) ?? b.name;
-          return ca.localeCompare(cb, 'pt-BR');
-        }
-        return a.name.localeCompare(b.name, 'pt-BR');
-      });
+  const addAt = (i: number, id: string | null) => {
+    if (readOnly || !id || used.has(id)) return;
+    const nextList = atPos.map((list) => [...list]);
+    nextList[i].push(id);
+    commitPosList(nextList);
+    setAddingTieAt(null);
+  };
+
+  const removeAt = (i: number, id: string) => {
+    if (readOnly) return;
+    const nextList = atPos.map((list, idx) => (idx === i ? list.filter((x) => x !== id) : [...list]));
+    commitPosList(nextList);
+  };
+
+  const availableOptions = mod.enrolled
+    .filter((id) => !used.has(id))
+    .map((id) => athMap[id])
+    .filter(Boolean)
+    .sort((a, b) => {
+      if (isCheer) {
+        const ca = getCheerName(a.id) ?? a.name;
+        const cb = getCheerName(b.id) ?? b.name;
+        return ca.localeCompare(cb, 'pt-BR');
+      }
+      return a.name.localeCompare(b.name, 'pt-BR');
+    });
 
   return (
     <div className="card overflow-hidden">
@@ -111,13 +131,12 @@ export function OrderTable({ mod, table, athletics, onChange, title, subtitle, e
 
       <div className="divide-y divide-line/70">
         {POINTS.map((pts, i) => {
-          const id = table.positions[i];
-          const a = id ? athMap[id] : undefined;
-          const cheerName = a && isCheer ? getCheerName(a.id) : undefined;
+          const rowAthletes = atPos[i].map((id) => athMap[id]).filter(Boolean);
+          const hasMultiple = rowAthletes.length > 1;
 
           return (
-            <div key={i} className={`flex items-center gap-3 px-4 py-2 ${i < 3 ? 'bg-amber-950/10' : ''}`}>
-              <div className="flex w-[92px] shrink-0 items-center gap-2">
+            <div key={i} className={`flex items-start gap-3 px-4 py-2 ${i < 3 ? 'bg-amber-950/10' : ''}`}>
+              <div className="flex w-[92px] shrink-0 items-center gap-2 pt-0.5">
                 <span
                   className={`flex h-7 w-7 items-center justify-center rounded-md font-display text-sm font-extrabold ${
                     i < 3 ? 'bg-brand/15 text-brand' : 'bg-ink-950 text-zinc-400'
@@ -127,35 +146,91 @@ export function OrderTable({ mod, table, athletics, onChange, title, subtitle, e
                 </span>
                 <span className="text-[11px] font-semibold text-zinc-500">{pts} pts</span>
               </div>
-              {a ? (
-                <div className="group flex min-w-0 flex-1 items-center gap-2 rounded-md border border-brand/40 bg-gradient-to-r from-brand/15 to-transparent px-2 py-1">
-                  <AthleticBadge athletic={a} size={22} />
-                  <div className="flex min-w-0 flex-1 items-center gap-1.5 truncate">
-                    {cheerName ? (
-                      <>
-                        <span className="truncate text-xs font-extrabold uppercase text-amber-300">
-                          {cheerName}
-                        </span>
-                        <span className="hidden sm:inline text-[11px] font-semibold text-zinc-400">
-                          — {displayName(a)}
-                        </span>
-                        <span className="sm:hidden text-[10px] font-semibold text-zinc-400">
-                          ({displayName(a)})
-                        </span>
-                      </>
+              {rowAthletes.length > 0 ? (
+                <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                  {rowAthletes.map((a) => {
+                    const cheerName = isCheer ? getCheerName(a.id) : undefined;
+                    return (
+                      <div
+                        key={a.id}
+                        className="group flex min-w-0 flex-1 items-center gap-2 rounded-md border border-brand/40 bg-gradient-to-r from-brand/15 to-transparent px-2 py-1"
+                      >
+                        <AthleticBadge athletic={a} size={22} />
+                        <div className="flex min-w-0 flex-1 items-center gap-1.5 truncate">
+                          {cheerName ? (
+                            <>
+                              <span className="truncate text-xs font-extrabold uppercase text-amber-300">
+                                {cheerName}
+                              </span>
+                              <span className="hidden sm:inline text-[11px] font-semibold text-zinc-400">
+                                — {displayName(a)}
+                              </span>
+                              <span className="sm:hidden text-[10px] font-semibold text-zinc-400">
+                                ({displayName(a)})
+                              </span>
+                            </>
+                          ) : (
+                            <span className="truncate text-xs font-bold uppercase text-white">{a.name}</span>
+                          )}
+                          {hasMultiple && (
+                            <span className="shrink-0 rounded border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.2 text-[9px] font-bold uppercase tracking-wider text-amber-300">
+                              Empate
+                            </span>
+                          )}
+                        </div>
+                        {i < 3 && <span className="text-sm shrink-0">{MEDAL[i]}</span>}
+                        {!readOnly && (
+                          <button
+                            onClick={() => removeAt(i, a.id)}
+                            className="ml-auto rounded p-0.5 text-zinc-500 hover:bg-red-950/60 hover:text-red-300 shrink-0"
+                            title="Remover desta posição"
+                          >
+                            <X size={13} />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                  {!readOnly && !table.finalized && availableOptions.length > 0 && (
+                    addingTieAt === i ? (
+                      <div className="flex items-center gap-1.5">
+                        <select
+                          className="select-dark flex-1"
+                          value=""
+                          onChange={(e) => addAt(i, e.target.value || null)}
+                        >
+                          <option value="">
+                            {isCheer ? 'Selecionar Equipe empatada...' : 'Adicionar atlética empatada...'}
+                          </option>
+                          {availableOptions.map((o) => {
+                            const cheer = isCheer ? getCheerName(o.id) : null;
+                            const label = cheer ? `${cheer} — ${o.name}` : o.name;
+                            return (
+                              <option key={o.id} value={o.id}>
+                                {label}
+                              </option>
+                            );
+                          })}
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => setAddingTieAt(null)}
+                          className="rounded p-1 text-zinc-400 hover:bg-ink-900 hover:text-zinc-200"
+                          title="Cancelar"
+                        >
+                          <X size={13} />
+                        </button>
+                      </div>
                     ) : (
-                      <span className="truncate text-xs font-bold uppercase text-white">{a.name}</span>
-                    )}
-                  </div>
-                  {i < 3 && <span className="text-sm shrink-0">{MEDAL[i]}</span>}
-                  {!readOnly && (
-                    <button
-                      onClick={() => setPos(i, null)}
-                      className="ml-auto rounded p-0.5 text-zinc-500 hover:bg-red-950/60 hover:text-red-300 shrink-0"
-                      title="Remover desta posição"
-                    >
-                      <X size={13} />
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => setAddingTieAt(i)}
+                        className="inline-flex w-fit items-center gap-1 rounded border border-dashed border-line/80 px-2 py-0.5 text-[11px] font-semibold text-zinc-400 transition hover:border-brand/60 hover:text-orange-300"
+                        title="Adicionar outra atlética empatada nesta colocação"
+                      >
+                        <Plus size={12} /> Empate
+                      </button>
+                    )
                   )}
                 </div>
               ) : readOnly ? (
@@ -163,7 +238,7 @@ export function OrderTable({ mod, table, athletics, onChange, title, subtitle, e
                   {table.finalized ? '— vaga não preenchida —' : 'A definir'}
                 </div>
               ) : (
-                <select className="select-dark flex-1" value="" onChange={(e) => setPos(i, e.target.value || null)} disabled={table.finalized}>
+                <select className="select-dark flex-1" value="" onChange={(e) => addAt(i, e.target.value || null)} disabled={table.finalized}>
                   <option value="">
                     {table.finalized
                       ? '— vaga não preenchida —'
@@ -171,7 +246,7 @@ export function OrderTable({ mod, table, athletics, onChange, title, subtitle, e
                         ? 'Selecionar Equipe de Cheerleading...'
                         : 'Selecionar Atlética...'}
                   </option>
-                  {options(i).map((o) => {
+                  {availableOptions.map((o) => {
                     const cheer = isCheer ? getCheerName(o.id) : null;
                     const label = cheer ? `${cheer} — ${o.name}` : o.name;
                     return (

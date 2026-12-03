@@ -218,5 +218,51 @@ const roundtripped = sanitizeState(JSON.parse(JSON.stringify(encoded)));
 eq('encodeForCloud roundtrip BM winners[0]', roundtripped.brackets.BM.winners[0], recovered.brackets.BM.winners[0]);
 eq('encodeForCloud roundtrip TMM positions', roundtripped.tables.TMM.positions, recovered.tables.TMM.positions);
 
+// ---------- 9. Empates em Tabela de Ordem (Grupo C - ex: Judô Masculino JM) ----------
+const sTies: AppState = {
+  ...s0,
+  tables: {
+    ...s0.tables,
+    JM: {
+      positions: ['direito', 'monetaria', 'educa', 'medicina', 'engenharia', 'agrarias', 'artes', null],
+      ties: [[], [], [], [], [], [], ['biologicas', 'fisioterapia', 'humanas'], []],
+      finalized: true,
+    },
+  },
+};
+const jmRes = computeModality(MODALITY_BY_CODE.JM, sTies);
+eq('JM status definida com empate', jmRes.status, 'defined');
+for (const tiedId of ['artes', 'biologicas', 'fisioterapia', 'humanas']) {
+  const scTied = jmRes.scores[tiedId];
+  eq(`JM 7º empatado (${tiedId})`, [scTied.min, scTied.max, scTied.place, scTied.label], [3, 3, 7, '7º Lugar (Empate)']);
+}
+eq('JM 6º agrarias sem empate', [jmRes.scores.agrarias.min, jmRes.scores.agrarias.max, jmRes.scores.agrarias.label], [4, 4, '6º Lugar']);
+eq('JM fora do Top 8 (computacao)', [jmRes.scores.computacao.min, jmRes.scores.computacao.max], [0, 0]);
+
+const sparseTies = {
+  ...s0,
+  tables: {
+    ...s0.tables,
+    JM: {
+      positions: {
+        '0': 'direito',
+        '1': 'monetaria',
+        '2': 'educa',
+        '3': 'medicina',
+        '4': 'engenharia',
+        '5': 'agrarias',
+        '6': 'artes',
+      },
+      ties: { '6': ['biologicas', 'fisioterapia', 'humanas'] },
+      finalized: true,
+    },
+  },
+};
+const recTies = sanitizeState(sparseTies);
+eq('Firebase esparso JM ties[6]', recTies.tables.JM.ties?.[6], ['biologicas', 'fisioterapia', 'humanas']);
+const encodedTies = encodeForCloud(sTies);
+const rtTies = sanitizeState(JSON.parse(JSON.stringify(encodedTies)));
+eq('encodeForCloud roundtrip JM ties[6]', rtTies.tables.JM.ties?.[6], ['biologicas', 'fisioterapia', 'humanas']);
+
 console.log(fails ? `\n${fails} falha(s)` : '\nTodos os cálculos conferem ✅');
 process.exit(fails ? 1 : 0);

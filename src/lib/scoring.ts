@@ -56,20 +56,43 @@ export interface ModalityResult {
 // ----------------------------------------------------------------------------
 // Tabela de ordem (Grupo C e Modo Ranking do Grupo B)
 // ----------------------------------------------------------------------------
+export function getTableAthletesAt(table: TableState, idx: number): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const candidates = [table.positions[idx], ...(table.ties?.[idx] ?? [])];
+  for (const id of candidates) {
+    if (id && !seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  return out;
+}
+
 export function tableScores(mod: Modality, table: TableState, athletics: Athletic[]): { scores: Record<string, Score>; status: ModalityStatus } {
-  const placed = new Map<string, number>();
-  table.positions.forEach((id, idx) => {
-    if (id && mod.enrolled.includes(id) && !placed.has(id)) placed.set(id, idx);
-  });
-  const vacant = table.positions.map((p, i) => (p ? -1 : i)).filter((i) => i >= 0);
+  const placed = new Map<string, { idx: number; tied: boolean }>();
+  const occupied = new Set<number>();
+
+  for (let idx = 0; idx < 8; idx++) {
+    const validAtIdx = getTableAthletesAt(table, idx).filter((id) => mod.enrolled.includes(id) && !placed.has(id));
+    if (validAtIdx.length > 0) {
+      occupied.add(idx);
+      const tied = validAtIdx.length > 1;
+      for (const id of validAtIdx) {
+        placed.set(id, { idx, tied });
+      }
+    }
+  }
+
+  const vacant = Array.from({ length: 8 }, (_, i) => i).filter((i) => !occupied.has(i));
   const maxVacant = vacant.length ? POINTS[vacant[0]] : 0;
   const closed = table.finalized || vacant.length === 0 || placed.size >= mod.enrolled.length;
   const scores: Record<string, Score> = {};
   for (const a of athletics) {
     if (!mod.enrolled.includes(a.id)) scores[a.id] = NI();
     else if (placed.has(a.id)) {
-      const idx = placed.get(a.id)!;
-      scores[a.id] = mk(POINTS[idx], POINTS[idx], `${idx + 1}º Lugar`);
+      const { idx, tied } = placed.get(a.id)!;
+      scores[a.id] = mk(POINTS[idx], POINTS[idx], tied ? `${idx + 1}º Lugar (Empate)` : `${idx + 1}º Lugar`);
     } else if (closed) scores[a.id] = mk(0, 0, 'Fora do Top 8');
     else
       scores[a.id] = mk(

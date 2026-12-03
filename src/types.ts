@@ -44,7 +44,9 @@ export const NONE = 'NONE';
 export type Slot = string | null;
 
 export interface TableState {
-  positions: (string | null)[]; // 8 posições: índice 0 = 1º lugar
+  positions: (string | null)[]; // 8 posições: índice 0 = 1º lugar (1ª atlética na posição)
+  /** Atléticas adicionais empatadas na mesma posição (índice 0..7 -> IDs extras) */
+  ties?: string[][];
   finalized: boolean;
 }
 
